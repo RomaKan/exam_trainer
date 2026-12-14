@@ -26,6 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -45,7 +51,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = Color.Black, surface = Color.Black,
+                    onBackground = Color.White, onSurface = Color.White,
+                    primary = Color(0xFFFFD600), onPrimary = Color.Black,
+                )
+            ) {
                 Surface(Modifier.fillMaxSize()) { App() }
             }
         }
@@ -127,11 +139,25 @@ fun CameraScreen(settings: Settings, onOpenSettings: () -> Unit) {
         }
 
         Spacer(Modifier.height(12.dp))
-        Text(status, fontSize = 18.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp))
+        // liveRegion: TalkBack сам зачитывает текст, как только он меняется
+        Text(
+            status,
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFFFD600),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 120.dp)
+                .semantics { liveRegion = LiveRegionMode.Assertive }
+        )
         Spacer(Modifier.height(12.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onOpenSettings, enabled = !busy) { Text("Настройки") }
+            OutlinedButton(
+                onClick = onOpenSettings, enabled = !busy,
+                modifier = Modifier.height(80.dp)
+            ) { Text("Настройки", fontSize = 18.sp) }
             Spacer(Modifier.width(12.dp))
             Button(
                 onClick = {
@@ -144,7 +170,7 @@ fun CameraScreen(settings: Settings, onOpenSettings: () -> Unit) {
                             val answer = Api.askAi(jpeg, settings)
                             status = answer
                             Api.sendTelegram(answer, settings)
-                            status = "$answer\n\n✓ Отправлено в Telegram"
+                            status = "$answer\n\nОтправлено в Telegram."
                         } catch (e: Exception) {
                             status = "Ошибка: ${e.message ?: e.javaClass.simpleName}"
                         } finally {
@@ -153,10 +179,13 @@ fun CameraScreen(settings: Settings, onOpenSettings: () -> Unit) {
                     }
                 },
                 enabled = hasPermission && !busy,
-                modifier = Modifier.weight(1f).height(64.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .height(80.dp)
+                    .semantics { contentDescription = "Проверить вопрос" }
             ) {
-                if (busy) CircularProgressIndicator(Modifier.size(28.dp))
-                else Text("Проверить", fontSize = 20.sp)
+                if (busy) CircularProgressIndicator(Modifier.size(36.dp))
+                else Text("Проверить", fontSize = 26.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -207,8 +236,8 @@ fun SettingsScreen(initial: Settings, onSave: (Settings) -> Unit) {
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Настройки", fontSize = 24.sp)
-        Text("Данные хранятся только на этом телефоне.")
+        Text("Настройки", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("Данные хранятся только на этом телефоне.", fontSize = 18.sp)
         OutlinedTextField(
             openAiKey, { openAiKey = it }, label = { Text("Ключ OpenAI (sk-…)") },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
@@ -231,11 +260,11 @@ fun SettingsScreen(initial: Settings, onSave: (Settings) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(explain, { explain = it })
             Spacer(Modifier.width(8.dp))
-            Text("Добавлять короткое пояснение")
+            Text("Добавлять короткое пояснение", fontSize = 18.sp)
         }
         val s = Settings(openAiKey, model, token, chatId, explain)
-        Button(onClick = { onSave(s) }, enabled = s.isComplete, modifier = Modifier.fillMaxWidth()) {
-            Text("Сохранить")
+        Button(onClick = { onSave(s) }, enabled = s.isComplete, modifier = Modifier.fillMaxWidth().height(72.dp)) {
+            Text("Сохранить", fontSize = 22.sp)
         }
     }
 }
