@@ -16,6 +16,7 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -106,88 +107,93 @@ fun CameraScreen(settings: Settings, onOpenSettings: () -> Unit) {
             .build()
     }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Наведите камеру на вопрос и нажмите кнопку.") }
+    var status by remember { mutableStateOf("Наведите камеру на вопрос и нажмите в любом месте экрана.") }
 
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (hasPermission) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        val previewView = PreviewView(ctx)
-                        val providerFuture = ProcessCameraProvider.getInstance(ctx)
-                        providerFuture.addListener({
-                            val provider = providerFuture.get()
-                            val preview = Preview.Builder().build().also {
-                                it.surfaceProvider = previewView.surfaceProvider
-                            }
-                            provider.unbindAll()
-                            provider.bindToLifecycle(
-                                lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA,
-                                preview, imageCapture
-                            )
-                        }, ContextCompat.getMainExecutor(ctx))
-                        previewView
-                    }
-                )
-            } else {
-                Text(
-                    "Нужно разрешение на камеру. Разрешите его в настройках телефона.",
-                    Modifier.align(Alignment.Center)
-                )
+    fun check() {
+        if (busy || !hasPermission) return
+        busy = true
+        status = "Фотографирую…"
+        scope.launch {
+            try {
+                val jpeg = capture(context, imageCapture)
+                status = "Нейросеть думает…"
+                val answer = Api.askAi(jpeg, settings)
+                status = answer
+                Api.sendTelegram(answer, settings)
+                status = "$answer\n\nОтправлено в Telegram."
+            } catch (e: Exception) {
+                status = "Ошибка: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                busy = false
             }
         }
+    }
 
-        Spacer(Modifier.height(12.dp))
-        // liveRegion: TalkBack сам зачитывает текст, как только он меняется
-        Text(
-            status,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFFFFD600),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 120.dp)
-                .semantics { liveRegion = LiveRegionMode.Assertive }
-        )
-        Spacer(Modifier.height(12.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(
-                onClick = onOpenSettings, enabled = !busy,
-                modifier = Modifier.height(80.dp)
-            ) { Text("Настройки", fontSize = 18.sp) }
-            Spacer(Modifier.width(12.dp))
-            Button(
-                onClick = {
-                    busy = true
-                    status = "Фотографирую…"
-                    scope.launch {
-                        try {
-                            val jpeg = capture(context, imageCapture)
-                            status = "Нейросеть думает…"
-                            val answer = Api.askAi(jpeg, settings)
-                            status = answer
-                            Api.sendTelegram(answer, settings)
-                            status = "$answer\n\nОтправлено в Telegram."
-                        } catch (e: Exception) {
-                            status = "Ошибка: ${e.message ?: e.javaClass.simpleName}"
-                        } finally {
-                            busy = false
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (hasPermission) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            val previewView = PreviewView(ctx)
+                            val providerFuture = ProcessCameraProvider.getInstance(ctx)
+                            providerFuture.addListener({
+                                val provider = providerFuture.get()
+                                val preview = Preview.Builder().build().also {
+                                    it.surfaceProvider = previewView.surfaceProvider
+                                }
+                                provider.unbindAll()
+                                provider.bindToLifecycle(
+                                    lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA,
+                                    preview, imageCapture
+                                )
+                            }, ContextCompat.getMainExecutor(ctx))
+                            previewView
                         }
-                    }
-                },
-                enabled = hasPermission && !busy,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(80.dp)
-                    .semantics { contentDescription = "Проверить вопрос" }
-            ) {
-                if (busy) CircularProgressIndicator(Modifier.size(36.dp))
-                else Text("Проверить", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    )
+                } else {
+                    Text(
+                        "Нужно разрешение на камеру. Разрешите его в настройках телефона.",
+                        fontSize = 22.sp,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(72.dp).align(Alignment.Center))
+                }
             }
+
+            Spacer(Modifier.height(12.dp))
+            // liveRegion: TalkBack сам зачитывает текст, как только он меняется
+            Text(
+                status,
+                fontSize = 28.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFFD600),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 160.dp)
+                    .semantics { liveRegion = LiveRegionMode.Assertive }
+            )
         }
+
+        // Прозрачный слой на весь экран: нажатие в любом месте делает снимок.
+        // С включённым TalkBack это двойное касание в любом месте.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(enabled = hasPermission && !busy, onClickLabel = "сфотографировать") { check() }
+                .semantics { contentDescription = "Проверить вопрос. Нажмите в любом месте экрана." }
+        )
+
+        // Настройки — поверх слоя, в правом верхнем углу.
+        OutlinedButton(
+            onClick = onOpenSettings,
+            enabled = !busy,
+            modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).height(64.dp)
+        ) { Text("Настройки", fontSize = 18.sp) }
     }
 }
 
